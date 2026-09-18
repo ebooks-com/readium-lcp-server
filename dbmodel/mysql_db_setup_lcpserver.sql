@@ -19,5 +19,8 @@ CREATE TABLE `license` (
     `rights_end` datetime DEFAULT NULL,
     `content_fk` varchar(255) NOT NULL,
     `lsd_status` int(11) default 0,
+    `idempotency_key` varchar(255) DEFAULT NULL,
     FOREIGN KEY(content_fk) REFERENCES content(id)
 );
+
+CREATE UNIQUE INDEX `license_idempotency_key` ON `license` (`idempotency_key`);

@@ -31,5 +31,8 @@ CREATE TABLE license (
     rights_end datetime DEFAULT NULL,
     content_fk nvarchar(255) NOT NULL, -- nvarchar in production (ebooks.License.ContentId)
     lsd_status tinyint default 0,
+    idempotency_key nvarchar(255) DEFAULT NULL, -- nvarchar in production (ebooks.License.IdempotencyKey)
     FOREIGN KEY(content_fk) REFERENCES content(id)
 );
+
+CREATE UNIQUE INDEX license_idempotency_key ON license (idempotency_key) WHERE idempotency_key IS NOT NULL;
