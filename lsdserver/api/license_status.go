@@ -19,6 +19,7 @@ import (
 	"github.com/jtacoma/uritemplates"
 	"github.com/readium/readium-lcp-server/api"
 	"github.com/readium/readium-lcp-server/config"
+	"github.com/readium/readium-lcp-server/dbutils"
 	apilcp "github.com/readium/readium-lcp-server/lcpserver/api"
 	"github.com/readium/readium-lcp-server/license"
 	licensestatuses "github.com/readium/readium-lcp-server/license_statuses"
@@ -52,7 +53,9 @@ func CreateLicenseStatusDocument(w http.ResponseWriter, r *http.Request, s Serve
 	makeLicenseStatus(lic, &ls)
 
 	err = s.LicenseStatuses().Add(ls)
-	if err != nil {
+	if dbutils.IsUniqueViolation(err) {
+		logging.InfoContext(r.Context(), "status document already exists", "license_id", lic.ID)
+	} else if err != nil {
 		problem.Error(w, r, problem.Problem{Detail: err.Error()}, http.StatusInternalServerError)
 		return
 	}
