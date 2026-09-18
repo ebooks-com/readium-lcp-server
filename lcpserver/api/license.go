@@ -438,6 +438,10 @@ func GenerateLicense(w http.ResponseWriter, r *http.Request, s Server) {
 		problem.Error(w, r, problem.Problem{Detail: err.Error()}, http.StatusBadRequest)
 		return
 	}
+	if key := r.Header.Get(idempotencyKeyHeader); key != "" {
+		generateLicenseIdempotent(w, r, s, contentID, lic, key)
+		return
+	}
 	// init the license with an id and issue date
 	license.Initialize(contentID, &lic)
 
