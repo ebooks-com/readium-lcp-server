@@ -38,6 +38,7 @@ The fork's distinctive additions are bulk-fetch endpoints, the SQL Server tuning
 - **SQL Server tuning for batch lookups.** String parameters are sent as `mssql.VarChar` so the server's `varchar` indexes are used, avoiding an implicit per-row `nvarchar`→`varchar` conversion, and batch lookups are chunked to stay within SQL Server's 2100-parameter limit.
 - **Structured logging.** Upstream logs unstructured lines to stderr. This fork logs through `log/slog` with levels, attributes and per-request correlation ids, to a rotating file as well as stderr, redacting secrets and hashing user ids and device names. It is configured by the `logging` section (see [Configuration](#configuration)). `lcpencrypt` takes part: upstream's CLI reads no configuration file, while this fork's reads the `logging` section of one named by `READIUM_LCPENCRYPT_CONFIG`, matching the `READIUM_LCPSERVER_CONFIG` / `READIUM_LSDSERVER_CONFIG` / `READIUM_FRONTEND_CONFIG` convention. Without it the content key and the credentials in `-lcpsv` and `-notify` URLs are printed in full by `-verbose`.
 - **Publication hash in the download URL.** The `publication` link template accepts `{publication_sha256}`, filled with the content's SHA-256. A template such as `https://lcp-storage.example/{publication_id}?sha256={publication_sha256}` gives each encryption of a publication its own URL, so a CDN in front of storage caches each encryption separately. The CDN's cache key must include the `sha256` query string.
+- **Idempotent license generation.** `POST /contents/{content_id}/license` accepts an `Idempotency-Key` header (see [API](#api)). A repeated call with the same key returns the license created by the first call, and lsdserver keeps one status row per license id.
 
 It also carries one fix ahead of upstream: file sizes (`Publication.Size` / `LCPServerMsgV2.Size`) are widened from `uint32` to `int64`, removing truncating casts that corrupted size metadata for publications over 4 GB.
 
@@ -134,7 +135,7 @@ Each program finds the file through its own environment variable, falling back t
 
 ## API
 
-This fork adds two batch endpoints. Each accepts a JSON body of license IDs and returns all results in a single response, with per-item errors for any that fail. One request replaces N round trips. The standard per-license LCP and LSD REST endpoints are unchanged from upstream; see the [Readium LCP specifications](https://readium.org/lcp-specs/) and the [upstream Wiki](https://github.com/readium/readium-lcp-server/wiki).
+This fork adds two batch endpoints and an idempotency header on license generation. Each batch endpoint accepts a JSON body of license IDs and returns all results in a single response, with per-item errors for any that fail. One request replaces N round trips. The standard per-license LCP and LSD REST endpoints are unchanged from upstream; see the [Readium LCP specifications](https://readium.org/lcp-specs/) and the [upstream Wiki](https://github.com/readium/readium-lcp-server/wiki).
 
 ### `POST /licenses/batch` — License Server
 
@@ -157,6 +158,18 @@ Content-Type: application/json
 
 { "license_ids": ["<id1>", "<id2>", "..."] }
 ```
+
+### `Idempotency-Key` on `POST /contents/{content_id}/license` — License Server
+
+```http
+POST /contents/{content_id}/license
+Content-Type: application/json
+Idempotency-Key: <caller-chosen key, at most 255 characters>
+
+{ ...partial license... }
+```
+
+The first request with a key generates a license and stores the key against it. Later requests with the same key return that license with status `201 Created`, rebuilt with the `user_key` and user fields from the current request body; the rights in the body and the `content_id` in the URL are ignored. Two concurrent first requests with the same key produce one license. lsdserver returns `201 Created` for a repeated notification of the same license id and keeps the existing status row.
 
 ## Security
 
