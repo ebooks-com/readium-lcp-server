@@ -29,6 +29,8 @@ type Store interface {
 	GetByIDs(ids []string) (map[string]License, error)
 	TouchByContentID(ContentID string) error
 	Count(from time.Time, to time.Time) (int, error)
+	AddWithIdempotencyKey(l License, key string) error
+	GetByIdempotencyKey(key string) (License, error)
 }
 
 type sqlStore struct {
@@ -346,4 +348,6 @@ const tableDef = "CREATE TABLE IF NOT EXISTS license (" +
 	"rights_end datetime DEFAULT NULL," +
 	"content_fk varchar(255) NOT NULL," +
 	"lsd_status integer default 0," +
-	"FOREIGN KEY(content_fk) REFERENCES content(id))"
+	"idempotency_key varchar(255) DEFAULT NULL," +
+	"FOREIGN KEY(content_fk) REFERENCES content(id));" +
+	"CREATE UNIQUE INDEX IF NOT EXISTS license_idempotency_key ON license (idempotency_key) WHERE idempotency_key IS NOT NULL;"
