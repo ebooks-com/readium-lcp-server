@@ -10,7 +10,7 @@ CREATE TABLE license_status (
   CONSTRAINT license_status_pkey PRIMARY KEY (id)
 );
 
-CREATE INDEX license_ref_index ON license_status (license_ref);
+CREATE UNIQUE INDEX license_ref_index ON license_status (license_ref);
 
 CREATE TABLE event (
 	id serial4 NOT NULL,

@@ -13,7 +13,7 @@ CREATE TABLE license_status (
   rights_end datetime DEFAULT NULL 
 );
 
-CREATE INDEX license_ref_index ON license_status (license_ref);
+CREATE UNIQUE INDEX license_ref_index ON license_status (license_ref);
 
 CREATE TABLE event (
 	id integer IDENTITY PRIMARY KEY,

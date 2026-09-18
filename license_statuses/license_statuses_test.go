@@ -12,6 +12,7 @@ import (
 	_ "github.com/mattn/go-sqlite3"
 
 	"github.com/readium/readium-lcp-server/config"
+	"github.com/readium/readium-lcp-server/dbutils"
 )
 
 func TestCRUD(t *testing.T) {
@@ -86,4 +87,33 @@ func TestCRUD(t *testing.T) {
 		t.Errorf("Failed getting the proper stats, got %s instead", ls3.Status)
 	}
 
+}
+
+func TestAddDuplicateLicenseRefIsUniqueViolation(t *testing.T) {
+
+	config.Config.LsdServer.Database = "sqlite3://:memory:"
+	driver, cnxn := config.GetDatabase(config.Config.LsdServer.Database)
+	db, err := sql.Open(driver, cnxn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+
+	lst, err := Open(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	timestamp := time.Now().UTC().Truncate(time.Second)
+	count := 0
+	ls := LicenseStatus{LicenseRef: "lic-dup", Status: "active", Updated: &Updated{License: &timestamp, Status: &timestamp}, DeviceCount: &count}
+
+	if err = lst.Add(ls); err != nil {
+		t.Fatal(err)
+	}
+	err = lst.Add(ls)
+	if !dbutils.IsUniqueViolation(err) {
+		t.Errorf("got %v, want a unique violation", err)
+	}
 }
