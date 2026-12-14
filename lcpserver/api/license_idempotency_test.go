@@ -348,7 +348,11 @@ func TestGenerateLicenseWithSameKeyDoesNotNotifyLsdServer(t *testing.T) {
 	}))
 	defer lsd.Close()
 	config.Config.LsdServer.PublicBaseUrl = lsd.URL
-	t.Cleanup(func() { config.Config.LsdServer.PublicBaseUrl = "" })
+	config.Config.NotifyLsd = true
+	t.Cleanup(func() {
+		config.Config.LsdServer.PublicBaseUrl = ""
+		config.Config.NotifyLsd = false
+	})
 
 	decodeLicense(t, postGenerate(s, "key-1"))
 	select {
@@ -361,6 +365,26 @@ func TestGenerateLicenseWithSameKeyDoesNotNotifyLsdServer(t *testing.T) {
 	select {
 	case <-notified:
 		t.Fatal("reused license notified the lsd server")
+	case <-time.After(200 * time.Millisecond):
+	}
+}
+
+func TestGenerateLicenseWithNotifyLsdOffDoesNotNotifyLsdServer(t *testing.T) {
+	s := newGenerateServer(t)
+	notified := make(chan struct{}, 1)
+	lsd := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		notified <- struct{}{}
+		w.WriteHeader(http.StatusCreated)
+	}))
+	defer lsd.Close()
+	config.Config.LsdServer.PublicBaseUrl = lsd.URL
+	config.Config.NotifyLsd = false
+	t.Cleanup(func() { config.Config.LsdServer.PublicBaseUrl = "" })
+
+	decodeLicense(t, postGenerate(s, "key-1"))
+	select {
+	case <-notified:
+		t.Fatal("generation notified the lsd server with notify_lsd off")
 	case <-time.After(200 * time.Millisecond):
 	}
 }

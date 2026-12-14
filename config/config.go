@@ -21,6 +21,7 @@ type Configuration struct {
 	LsdServer      LsdServerInfo      `yaml:"lsd"`
 	FrontendServer FrontendServerInfo `yaml:"frontend"`
 	LsdNotifyAuth  Auth               `yaml:"lsd_notify_auth"`
+	NotifyLsd      bool               `yaml:"notify_lsd"`
 	LcpUpdateAuth  Auth               `yaml:"lcp_update_auth"`
 	CMSAccessAuth  Auth               `yaml:"cms_access_auth"`
 	LicenseStatus  LicenseStatus      `yaml:"license_status"`
@@ -138,6 +139,7 @@ func ReadConfig(configFileName string) {
 
 	// Set default values
 	Config.LicenseStatus.Register = true
+	Config.NotifyLsd = true
 
 	err = yaml.Unmarshal(yamlFile, &Config)
 

@@ -1142,7 +1142,7 @@ func GetLicensesBatch(w http.ResponseWriter, r *http.Request, s Server) {
 // and saves the result of the http request in the DB (using *Store)
 func notifyLsdServer(l license.License, s Server) {
 
-	if config.Config.LsdServer.PublicBaseUrl != "" {
+	if config.Config.NotifyLsd && config.Config.LsdServer.PublicBaseUrl != "" {
 		var lsdClient = &http.Client{
 			Timeout: time.Second * 10,
 		}

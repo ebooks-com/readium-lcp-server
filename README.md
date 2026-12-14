@@ -120,6 +120,8 @@ SQLite, MySQL, and PostgreSQL are also supported; schema-creation scripts for ea
 
 **Connection pooling.** Both servers configure database connection-pool defaults (max open, max idle, connection lifetimes) to sustain concurrent load. No configuration is required.
 
+**License status notifications.** Set the top-level `notify_lsd: false` in the `lcpserver` configuration if another service creates the status document in `lsdserver` after each license generation or if `lsd.public_base_url` points to a service that does not accept `lcpserver`'s `PUT /licenses` requests. Keep `lsd.public_base_url` configured for the links that `lsdserver` builds in status documents.
+
 **Logging.** The optional `logging` section sets the level, the directory logs are written to, rotation limits, the salt used to hash identifiers, and optional Slack alerting. It is annotated in [`test/config.yaml`](test/config.yaml). Each program writes its own file in `directory` — `lcpserver.log`, `lsdserver.log`, `frontend.log`, `lcpencrypt.log` — so one section serves them all. Set `salt` to a fixed random string shared by all of them, or identifiers hashed by one will not match those hashed by another, or by the same program after a restart. Omit the section and everything logs to stderr at info level; a Windows service discards stderr, so `directory` must be set there for anything to be readable.
 
 Each program finds the file through its own environment variable, falling back to `config.yaml` in the working directory:
