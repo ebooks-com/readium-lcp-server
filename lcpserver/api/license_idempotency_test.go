@@ -146,12 +146,16 @@ func newGenerateServer(t *testing.T) fakeServer {
 }
 
 func postGenerate(s fakeServer, key string) *httptest.ResponseRecorder {
-	r := httptest.NewRequest(http.MethodPost, "/contents/"+testContentID+"/license", strings.NewReader(generateBody))
+	return postGenerateFor(s, key, testContentID, generateBody)
+}
+
+func postGenerateFor(s fakeServer, key string, contentID string, body string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(http.MethodPost, "/contents/"+contentID+"/license", strings.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
 	if key != "" {
 		r.Header.Set("Idempotency-Key", key)
 	}
-	r = mux.SetURLVars(r, map[string]string{"content_id": testContentID})
+	r = mux.SetURLVars(r, map[string]string{"content_id": contentID})
 	w := httptest.NewRecorder()
 	GenerateLicense(w, r, s)
 	return w
@@ -214,7 +218,7 @@ func TestGenerateLicenseWithSameKeyReturnsExistingLicense(t *testing.T) {
 
 func TestGenerateLicenseWithKeyOnDuplicateInsertReturnsWinner(t *testing.T) {
 	s := newGenerateServer(t)
-	printCount := int64(3)
+	printCount := int64(10)
 	s.licenses.winner = &license.License{
 		ID:        "winner",
 		Provider:  "https://example.com",
@@ -229,6 +233,94 @@ func TestGenerateLicenseWithKeyOnDuplicateInsertReturnsWinner(t *testing.T) {
 	if l.ID != "winner" {
 		t.Errorf("got %q, want the winning license", l.ID)
 	}
+	if s.licenses.added != 0 {
+		t.Errorf("added=%d, want 0", s.licenses.added)
+	}
+}
+
+func generateBodyWith(userID string, rights string) string {
+	return `{"provider":"https://example.com","user":{"id":"` + userID + `"},` +
+		`"encryption":{"user_key":{"text_hint":"hint","hex_value":"5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8"}},` +
+		`"rights":` + rights + `}`
+}
+
+func assertMismatch(t *testing.T, w *httptest.ResponseRecorder) {
+	t.Helper()
+	if w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("got status %d, want 422: %s", w.Code, w.Body.String())
+	}
+	if !strings.Contains(w.Body.String(), ErrIdempotencyKeyMismatch.Error()) {
+		t.Errorf("body %q does not carry the mismatch detail", w.Body.String())
+	}
+}
+
+func TestGenerateLicenseWithSameKeyAndDifferentContentReturns422(t *testing.T) {
+	s := newGenerateServer(t)
+
+	decodeLicense(t, postGenerate(s, "key-1"))
+	w := postGenerateFor(s, "key-1", "content-2", generateBody)
+
+	assertMismatch(t, w)
+	if s.licenses.added != 1 {
+		t.Errorf("added=%d, want 1", s.licenses.added)
+	}
+}
+
+func TestGenerateLicenseWithSameKeyAndDifferentUserReturns422(t *testing.T) {
+	s := newGenerateServer(t)
+
+	decodeLicense(t, postGenerate(s, "key-1"))
+	w := postGenerateFor(s, "key-1", testContentID, generateBodyWith("user-2", `{"print":10}`))
+
+	assertMismatch(t, w)
+	if s.licenses.added != 1 {
+		t.Errorf("added=%d, want 1", s.licenses.added)
+	}
+}
+
+func TestGenerateLicenseWithSameKeyAndDifferentRightsReturns422(t *testing.T) {
+	s := newGenerateServer(t)
+
+	decodeLicense(t, postGenerate(s, "key-1"))
+	w := postGenerateFor(s, "key-1", testContentID, generateBodyWith("user-1", `{"print":11}`))
+
+	assertMismatch(t, w)
+	if s.licenses.added != 1 {
+		t.Errorf("added=%d, want 1", s.licenses.added)
+	}
+}
+
+func TestGenerateLicenseWithSameKeyAndEquivalentRightsTimesReturnsExistingLicense(t *testing.T) {
+	s := newGenerateServer(t)
+	firstBody := generateBodyWith("user-1", `{"print":10,"start":"2026-01-01T08:00:00Z","end":"2026-02-01T08:00:00Z"}`)
+	secondBody := generateBodyWith("user-1", `{"print":10,"start":"2026-01-01T10:00:00.750+02:00","end":"2026-02-01T03:00:00.250-05:00"}`)
+
+	first := decodeLicense(t, postGenerateFor(s, "key-1", testContentID, firstBody))
+	second := decodeLicense(t, postGenerateFor(s, "key-1", testContentID, secondBody))
+
+	if second.ID != first.ID {
+		t.Errorf("second call returned %q, want %q", second.ID, first.ID)
+	}
+	if s.licenses.added != 1 {
+		t.Errorf("added=%d, want 1", s.licenses.added)
+	}
+}
+
+func TestGenerateLicenseWithKeyOnDuplicateInsertWithDifferentParametersReturns422(t *testing.T) {
+	s := newGenerateServer(t)
+	printCount := int64(10)
+	s.licenses.winner = &license.License{
+		ID:        "winner",
+		Provider:  "https://example.com",
+		Issued:    time.Now().UTC().Truncate(time.Second),
+		ContentID: "content-2",
+		User:      license.UserInfo{ID: "user-1"},
+		Rights:    &license.UserRights{Print: &printCount},
+	}
+
+	w := postGenerate(s, "key-1")
+
+	assertMismatch(t, w)
 	if s.licenses.added != 0 {
 		t.Errorf("added=%d, want 0", s.licenses.added)
 	}

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/readium/readium-lcp-server/api"
 	"github.com/readium/readium-lcp-server/dbutils"
@@ -20,6 +21,9 @@ const maxIdempotencyKeyLength = 255
 // ErrIdempotencyKeyTooLong sets an error message returned to the caller
 var ErrIdempotencyKeyTooLong = errors.New("Idempotency-Key header exceeds 255 characters")
 
+// ErrIdempotencyKeyMismatch supplies the 422 response detail for an Idempotency-Key reused with different license parameters.
+var ErrIdempotencyKeyMismatch = errors.New("Idempotency-Key was already used with different license parameters")
+
 // generateLicenseIdempotent generates a license for a request carrying an Idempotency-Key header.
 // licIn is the validated input body. A key already stored returns the license it was stored with,
 // rebuilt with the user key from licIn; a new key stores the generated license under it.
@@ -32,7 +36,7 @@ func generateLicenseIdempotent(w http.ResponseWriter, r *http.Request, s Server,
 
 	existing, err := s.Licenses().GetByIdempotencyKey(key)
 	if err == nil {
-		respondExistingLicense(w, r, s, existing, licIn, key)
+		respondExistingLicense(w, r, s, existing, contentID, licIn, key)
 		return
 	}
 	if err != license.ErrNotFound {
@@ -67,7 +71,7 @@ func generateLicenseIdempotent(w http.ResponseWriter, r *http.Request, s Server,
 			problem.Error(w, r, problem.Problem{Detail: err.Error()}, http.StatusInternalServerError)
 			return
 		}
-		respondExistingLicense(w, r, s, existing, licIn, key)
+		respondExistingLicense(w, r, s, existing, contentID, licIn, key)
 		return
 	}
 	if err != nil {
@@ -82,8 +86,15 @@ func generateLicenseIdempotent(w http.ResponseWriter, r *http.Request, s Server,
 	go notifyLsdServer(lic, s)
 }
 
-// respondExistingLicense rebuilds the stored license licOut with the user key and user fields of licIn.
-func respondExistingLicense(w http.ResponseWriter, r *http.Request, s Server, licOut license.License, licIn license.License, key string) {
+// respondExistingLicense returns 422 when licenseMatchesRequest detects a mismatch.
+// For a match, it rebuilds licOut with the user key and user fields from licIn.
+func respondExistingLicense(w http.ResponseWriter, r *http.Request, s Server, licOut license.License, contentID string, licIn license.License, key string) {
+
+	if !licenseMatchesRequest(licOut, contentID, licIn) {
+		logging.WarnContext(r.Context(), "idempotency key reused with different license parameters", "license_id", licOut.ID, "idempotency_key", key)
+		problem.Error(w, r, problem.Problem{Detail: ErrIdempotencyKeyMismatch.Error()}, http.StatusUnprocessableEntity)
+		return
+	}
 
 	logging.InfoContext(r.Context(), "license reused", "license_id", licOut.ID, "idempotency_key", key)
 
@@ -100,6 +111,42 @@ func respondExistingLicense(w http.ResponseWriter, r *http.Request, s Server, li
 	}
 
 	writeLicense(w, licOut)
+}
+
+// licenseMatchesRequest compares stored with contentID, licIn.User.ID, licIn.Provider,
+// and the rights that setRights normalises on a copy of licIn.Rights.
+func licenseMatchesRequest(stored license.License, contentID string, licIn license.License) bool {
+
+	var rights license.UserRights
+	if licIn.Rights != nil {
+		rights = *licIn.Rights
+	}
+	requested := license.License{Rights: &rights}
+	setRights(&requested)
+
+	return stored.ContentID == contentID &&
+		stored.User.ID == licIn.User.ID &&
+		stored.Provider == licIn.Provider &&
+		int64PtrEqual(stored.Rights.Print, rights.Print) &&
+		int64PtrEqual(stored.Rights.Copy, rights.Copy) &&
+		timePtrEqual(stored.Rights.Start, rights.Start) &&
+		timePtrEqual(stored.Rights.End, rights.End)
+}
+
+// int64PtrEqual treats two nil pointers or two equal int64 values as equal.
+func int64PtrEqual(a, b *int64) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
+// timePtrEqual treats two nil pointers as equal and compares time values by instant across time zones.
+func timePtrEqual(a, b *time.Time) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Equal(*b)
 }
 
 // writeLicense sends lic as a 201 Created lcpl response.
